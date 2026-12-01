@@ -9,6 +9,7 @@ server/uploads/*
 *.log
 *.tsbuildinfo
 server/storage/
+server/backups/
 server/assets/test-*.pdf
 server/assets/sample-*.pdf
 server/assets/sample-*.png
