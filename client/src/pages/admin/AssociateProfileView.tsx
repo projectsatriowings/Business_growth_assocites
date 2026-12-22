@@ -30,6 +30,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { apiRequest, uploadFile } from '../../utils/api';
+import { downloadFile } from '../../utils/fileDownload';
 import { useToast } from '../../context/ToastContext';
 import { motion, AnimatePresence } from 'framer-motion';
 
@@ -72,7 +73,52 @@ export const AssociateProfileView: React.FC<AssociateProfileViewProps> = ({
   // Document Preview Modal
   const [previewDoc, setPreviewDoc] = useState<{ title: string; url: string; type: string } | null>(null);
   const [adminUploadingDoc, setAdminUploadingDoc] = useState<string | null>(null);
+  const [downloadingAllDocs, setDownloadingAllDocs] = useState(false);
   const [sendingReset, setSendingReset] = useState(false);
+
+  const handleDownloadSingleDoc = async (url?: string | null, label?: string) => {
+    if (!url) {
+      toast.error('Document has not been uploaded yet');
+      return;
+    }
+    const safeLabel = (label || 'document').replace(/[^a-zA-Z0-9_-]+/g, '_');
+    await downloadFile(url, `${associate?.id || 'BGA'}_${safeLabel}`);
+    toast.success(`Downloading ${label || 'document'}`);
+  };
+
+  const handleDownloadAllDocs = async () => {
+    if (!associate?.id) return;
+    setDownloadingAllDocs(true);
+    try {
+      const token = localStorage.getItem('bga_auth_token');
+      const res = await fetch(`/api/admin/bgas/${associate.id}/documents/download-all`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || 'Failed to download documents');
+      }
+      const blob = await res.blob();
+      const disposition = res.headers.get('Content-Disposition') || '';
+      const match = disposition.match(/filename="?([^"]+)"?/i);
+      const safeName = (associate.name || 'Associate').replace(/[^a-zA-Z0-9_-]+/g, '_');
+      const filename = match?.[1] || `${associate.id}_${safeName}_Documents.zip`;
+
+      const blobUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      window.URL.revokeObjectURL(blobUrl);
+      toast.success('All uploaded documents downloaded');
+    } catch (e: any) {
+      toast.error(e.message || 'Failed to download all documents');
+    } finally {
+      setDownloadingAllDocs(false);
+    }
+  };
 
   const handleAdminUploadDoc = async (
     field: 'panDocumentUrl' | 'addressProofUrl' | 'bankProofUrl',
@@ -815,7 +861,35 @@ export const AssociateProfileView: React.FC<AssociateProfileViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="pt-2 flex justify-end">
+                  <div className="pt-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      {associate.panDocumentUrl ? (
+                        <>
+                          <button
+                            onClick={() =>
+                              setPreviewDoc({
+                                title: 'PAN Card Verification Document',
+                                url: associate.panDocumentUrl,
+                                type: 'PDF',
+                              })
+                            }
+                            className="px-2.5 py-1.5 bg-white border border-slate-300 hover:bg-[#3066BE]/10 hover:text-[#3066BE] text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1"
+                            title="Preview PAN Document"
+                          >
+                            <Eye className="w-3.5 h-3.5" /> Preview
+                          </button>
+                          <button
+                            onClick={() => handleDownloadSingleDoc(associate.panDocumentUrl, 'PAN_Card')}
+                            className="px-2.5 py-1.5 bg-white border border-slate-300 hover:bg-[#3066BE]/10 hover:text-[#3066BE] text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1"
+                            title="Download PAN Document"
+                          >
+                            <Download className="w-3.5 h-3.5" /> Download
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-[11px] text-slate-400 italic">No PAN document uploaded</span>
+                      )}
+                    </div>
                     <button
                       onClick={() => handleVerifyKyc('panVerified', !associate.panVerified)}
                       className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${associate.panVerified
@@ -901,7 +975,35 @@ export const AssociateProfileView: React.FC<AssociateProfileViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="pt-2 flex justify-end">
+                  <div className="pt-2 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      {associate.addressProofUrl ? (
+                        <>
+                          <button
+                            onClick={() =>
+                              setPreviewDoc({
+                                title: 'Residential Address / Aadhaar Proof',
+                                url: associate.addressProofUrl,
+                                type: 'PDF',
+                              })
+                            }
+                            className="px-2.5 py-1.5 bg-white border border-slate-300 hover:bg-[#3066BE]/10 hover:text-[#3066BE] text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1"
+                            title="Preview Address / Aadhaar Proof"
+                          >
+                            <Eye className="w-3.5 h-3.5" /> Preview
+                          </button>
+                          <button
+                            onClick={() => handleDownloadSingleDoc(associate.addressProofUrl, 'Address_Proof')}
+                            className="px-2.5 py-1.5 bg-white border border-slate-300 hover:bg-[#3066BE]/10 hover:text-[#3066BE] text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1"
+                            title="Download Address / Aadhaar Proof"
+                          >
+                            <Download className="w-3.5 h-3.5" /> Download
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-[11px] text-slate-400 italic">No address proof uploaded</span>
+                      )}
+                    </div>
                     <button
                       onClick={() => handleVerifyKyc('aadhaarVerified', !associate.aadhaarVerified)}
                       className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${associate.aadhaarVerified
@@ -979,15 +1081,42 @@ export const AssociateProfileView: React.FC<AssociateProfileViewProps> = ({
                   </strong>
                 </div>
 
-                <button
-                  onClick={() => handleVerifyKyc('bankVerified', !associate.bankVerified)}
-                  className={`px-4 py-2 rounded-lg text-xs font-bold transition-colors ${associate.bankVerified
-                    ? 'bg-amber-50 text-amber-800 hover:bg-amber-100'
-                    : 'bg-emerald-600 text-white hover:bg-emerald-700'
-                    }`}
-                >
-                  {associate.bankVerified ? 'Revoke Bank Verification' : 'Verify Bank Account Details ✓'}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {associate.bankProofUrl ? (
+                    <>
+                      <button
+                        onClick={() =>
+                          setPreviewDoc({
+                            title: 'Bank Verification Document / Cheque',
+                            url: associate.bankProofUrl,
+                            type: 'PDF',
+                          })
+                        }
+                        className="px-3 py-2 bg-white border border-slate-300 hover:bg-[#3066BE]/10 hover:text-[#3066BE] text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                      >
+                        <Eye className="w-3.5 h-3.5" /> Preview Proof
+                      </button>
+                      <button
+                        onClick={() => handleDownloadSingleDoc(associate.bankProofUrl, 'Bank_Proof')}
+                        className="px-3 py-2 bg-white border border-slate-300 hover:bg-[#3066BE]/10 hover:text-[#3066BE] text-slate-700 rounded-lg text-xs font-semibold flex items-center gap-1.5"
+                      >
+                        <Download className="w-3.5 h-3.5" /> Download Proof
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-[11px] text-slate-400 italic mr-1">No bank proof uploaded</span>
+                  )}
+
+                  <button
+                    onClick={() => handleVerifyKyc('bankVerified', !associate.bankVerified)}
+                    className={`px-4 py-2 rounded-lg text-xs font-bold transition-colors ${associate.bankVerified
+                      ? 'bg-amber-50 text-amber-800 hover:bg-amber-100'
+                      : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                      }`}
+                  >
+                    {associate.bankVerified ? 'Revoke Bank Verification' : 'Verify Bank Account Details ✓'}
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -1087,14 +1216,35 @@ export const AssociateProfileView: React.FC<AssociateProfileViewProps> = ({
           {/* 6. DOCUMENTS & PROOFS */}
           {activeTab === 'documents' && (
             <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm w-full space-y-6">
-              <div className="border-b border-slate-100 pb-3">
-                <h3 className="text-base font-bold text-slate-900">Submitted Compliance Documents & Proofs</h3>
-                <p className="text-xs text-slate-500">Access-controlled documentation for KYC, identity, and bank verification.</p>
+              <div className="border-b border-slate-100 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-bold text-slate-900">Submitted Compliance Documents & Proofs</h3>
+                  <p className="text-xs text-slate-500">Access-controlled documentation for KYC, identity, and bank verification.</p>
+                </div>
+                <button
+                  onClick={handleDownloadAllDocs}
+                  disabled={
+                    downloadingAllDocs ||
+                    (!associate.panDocumentUrl &&
+                      !associate.addressProofUrl &&
+                      !associate.bankProofUrl &&
+                      !associate.agreementDocumentUrl &&
+                      !associate.profileImageUrl)
+                  }
+                  className="px-4 py-2 bg-[#3066BE] hover:bg-[#255299] text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition-colors shrink-0"
+                >
+                  {downloadingAllDocs ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Download className="w-4 h-4" />
+                  )}
+                  <span>{downloadingAllDocs ? 'Preparing ZIP...' : 'Download All Documents'}</span>
+                </button>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {/* PAN Card Proof */}
-                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 flex justify-between items-center text-xs">
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row justify-between sm:items-center gap-3 text-xs">
                   <div>
                     <span className="font-bold text-slate-900 text-sm block">PAN Card Verification Record</span>
                     <span className="text-slate-500 text-[11px] block mt-0.5">
@@ -1105,18 +1255,26 @@ export const AssociateProfileView: React.FC<AssociateProfileViewProps> = ({
                       {associate.panVerified ? 'Verified' : 'Pending Verification'}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
+                      disabled={!associate.panDocumentUrl}
                       onClick={() =>
                         setPreviewDoc({
                           title: 'PAN Card Verification Document',
-                          url: associate.panDocumentUrl || '/sample-pan.pdf',
+                          url: associate.panDocumentUrl,
                           type: 'PDF',
                         })
                       }
-                      className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-[#3066BE]/10 hover:text-[#3066BE] text-slate-700 rounded-lg font-semibold flex items-center gap-1.5"
+                      className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-[#3066BE]/10 hover:text-[#3066BE] text-slate-700 rounded-lg font-semibold flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <Eye className="w-4 h-4" /> Preview
+                    </button>
+                    <button
+                      disabled={!associate.panDocumentUrl}
+                      onClick={() => handleDownloadSingleDoc(associate.panDocumentUrl, 'PAN_Card')}
+                      className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-[#3066BE]/10 hover:text-[#3066BE] text-slate-700 rounded-lg font-semibold flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <Download className="w-4 h-4" /> Download
                     </button>
                     <label className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-lg font-semibold flex items-center gap-1.5 cursor-pointer">
                       {adminUploadingDoc === 'panDocumentUrl' ? (
@@ -1139,7 +1297,7 @@ export const AssociateProfileView: React.FC<AssociateProfileViewProps> = ({
                 </div>
 
                 {/* Address Proof */}
-                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 flex justify-between items-center text-xs">
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row justify-between sm:items-center gap-3 text-xs">
                   <div>
                     <span className="font-bold text-slate-900 text-sm block">Residential Address Proof</span>
                     <span className="text-slate-500 text-[11px] block mt-0.5">
@@ -1149,18 +1307,26 @@ export const AssociateProfileView: React.FC<AssociateProfileViewProps> = ({
                       Verified Address Record
                     </span>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
+                      disabled={!associate.addressProofUrl}
                       onClick={() =>
                         setPreviewDoc({
                           title: 'Residential Address Proof',
-                          url: associate.addressProofUrl || '/sample-address.pdf',
+                          url: associate.addressProofUrl,
                           type: 'PDF',
                         })
                       }
-                      className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-[#3066BE]/10 hover:text-[#3066BE] text-slate-700 rounded-lg font-semibold flex items-center gap-1.5"
+                      className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-[#3066BE]/10 hover:text-[#3066BE] text-slate-700 rounded-lg font-semibold flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <Eye className="w-4 h-4" /> Preview
+                    </button>
+                    <button
+                      disabled={!associate.addressProofUrl}
+                      onClick={() => handleDownloadSingleDoc(associate.addressProofUrl, 'Address_Proof')}
+                      className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-[#3066BE]/10 hover:text-[#3066BE] text-slate-700 rounded-lg font-semibold flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <Download className="w-4 h-4" /> Download
                     </button>
                     <label className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-lg font-semibold flex items-center gap-1.5 cursor-pointer">
                       {adminUploadingDoc === 'addressProofUrl' ? (
@@ -1183,7 +1349,7 @@ export const AssociateProfileView: React.FC<AssociateProfileViewProps> = ({
                 </div>
 
                 {/* Bank Proof */}
-                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 flex justify-between items-center text-xs">
+                <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row justify-between sm:items-center gap-3 text-xs">
                   <div>
                     <span className="font-bold text-slate-900 text-sm block">Bank Proof (Cancelled Cheque / Passbook)</span>
                     <span className="text-slate-500 text-[11px] block mt-0.5">
@@ -1194,18 +1360,26 @@ export const AssociateProfileView: React.FC<AssociateProfileViewProps> = ({
                       {associate.bankVerified ? 'Verified' : 'Pending Verification'}
                     </span>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
+                      disabled={!associate.bankProofUrl}
                       onClick={() =>
                         setPreviewDoc({
                           title: 'Bank Verification Document / Cheque',
-                          url: associate.bankProofUrl || '/sample-bank.pdf',
+                          url: associate.bankProofUrl,
                           type: 'PDF',
                         })
                       }
-                      className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-[#3066BE]/10 hover:text-[#3066BE] text-slate-700 rounded-lg font-semibold flex items-center gap-1.5"
+                      className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-[#3066BE]/10 hover:text-[#3066BE] text-slate-700 rounded-lg font-semibold flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       <Eye className="w-4 h-4" /> Preview
+                    </button>
+                    <button
+                      disabled={!associate.bankProofUrl}
+                      onClick={() => handleDownloadSingleDoc(associate.bankProofUrl, 'Bank_Proof')}
+                      className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-[#3066BE]/10 hover:text-[#3066BE] text-slate-700 rounded-lg font-semibold flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <Download className="w-4 h-4" /> Download
                     </button>
                     <label className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 rounded-lg font-semibold flex items-center gap-1.5 cursor-pointer">
                       {adminUploadingDoc === 'bankProofUrl' ? (
@@ -1226,6 +1400,43 @@ export const AssociateProfileView: React.FC<AssociateProfileViewProps> = ({
                     </label>
                   </div>
                 </div>
+
+                {/* Signed BGA Agreement (when present) */}
+                {associate.agreementDocumentUrl && (
+                  <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 flex flex-col sm:flex-row justify-between sm:items-center gap-3 text-xs">
+                    <div>
+                      <span className="font-bold text-slate-900 text-sm block">Signed BGA Agreement</span>
+                      <span className="text-slate-500 text-[11px] block mt-0.5">
+                        {associate.agreementAcceptedAt
+                          ? `Accepted on ${new Date(associate.agreementAcceptedAt).toLocaleDateString()}`
+                          : 'Associate Compliance Agreement'}
+                      </span>
+                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 mt-2 inline-block">
+                        On File
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={() =>
+                          setPreviewDoc({
+                            title: 'Signed BGA Agreement',
+                            url: associate.agreementDocumentUrl,
+                            type: 'PDF',
+                          })
+                        }
+                        className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-[#3066BE]/10 hover:text-[#3066BE] text-slate-700 rounded-lg font-semibold flex items-center gap-1.5"
+                      >
+                        <Eye className="w-4 h-4" /> Preview
+                      </button>
+                      <button
+                        onClick={() => handleDownloadSingleDoc(associate.agreementDocumentUrl, 'BGA_Agreement')}
+                        className="px-3 py-1.5 bg-white border border-slate-300 hover:bg-[#3066BE]/10 hover:text-[#3066BE] text-slate-700 rounded-lg font-semibold flex items-center gap-1.5"
+                      >
+                        <Download className="w-4 h-4" /> Download
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -1580,11 +1791,16 @@ export const AssociateProfileView: React.FC<AssociateProfileViewProps> = ({
               <button
                 onClick={() => {
                   window.open(previewDoc.url, '_blank');
-                  toast.success(`Opening ${previewDoc.title}`);
                 }}
+                className="px-4 py-2 rounded-lg text-xs font-semibold bg-white border border-slate-300 hover:bg-slate-50 text-slate-700 flex items-center gap-1.5"
+              >
+                <ExternalLink className="w-3.5 h-3.5" /> Open in New Tab
+              </button>
+              <button
+                onClick={() => handleDownloadSingleDoc(previewDoc.url, previewDoc.title)}
                 className="px-4 py-2 rounded-lg text-xs font-bold bg-[#3066BE] hover:bg-[#255299] text-white flex items-center gap-1.5"
               >
-                <Download className="w-3.5 h-3.5" /> Open / Download File
+                <Download className="w-3.5 h-3.5" /> Download File
               </button>
             </div>
           </div>

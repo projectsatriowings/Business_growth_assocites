@@ -1,6 +1,8 @@
 import { Router, Response } from 'express';
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import {
   Role,
   BgaStatus,
@@ -20,6 +22,7 @@ import { validateBankUtr } from '../utils/utrValidator';
 import { verifySmtpConnection, sendEmail, sendKycStatusEmail, sendPasswordResetEmail, ADMIN_ALERT_EMAIL } from '../utils/mailer';
 import { hydrateQuotationVersions } from '../utils/quotationVersion';
 import { getClientActivityTimeline } from '../utils/activityTimeline';
+import { createZipBuffer } from '../utils/zip';
 
 const router = Router();
 router.use(authenticateJWT);
@@ -508,6 +511,73 @@ router.get('/bgas/:id', async (req: AuthRequest, res: Response): Promise<void> =
   } catch (error: any) {
     console.error('Error loading associate profile:', error);
     res.status(500).json({ error: 'Failed to load associate profile' });
+  }
+});
+
+// 2b-download. Download All Uploaded Documents for an Associate as a ZIP archive
+router.get('/bgas/:id/documents/download-all', async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { id } = req.params;
+    const bga = await prisma.user.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        name: true,
+        role: true,
+        panDocumentUrl: true,
+        addressProofUrl: true,
+        bankProofUrl: true,
+        agreementDocumentUrl: true,
+        profileImageUrl: true,
+      },
+    });
+
+    if (!bga || bga.role !== Role.BGA) {
+      res.status(404).json({ error: 'Associate not found' });
+      return;
+    }
+
+    const uploadDir = path.resolve(__dirname, '../../uploads');
+    const docSpecs: Array<{ label: string; url: string | null | undefined }> = [
+      { label: 'PAN_Card', url: bga.panDocumentUrl },
+      { label: 'Address_Proof', url: bga.addressProofUrl },
+      { label: 'Bank_Proof', url: bga.bankProofUrl },
+      { label: 'BGA_Agreement', url: bga.agreementDocumentUrl },
+      { label: 'Profile_Photo', url: bga.profileImageUrl },
+    ];
+
+    const entries: Array<{ name: string; data: Buffer }> = [];
+    for (const spec of docSpecs) {
+      if (!spec.url) continue;
+      const cleanRel = spec.url.split('?')[0].replace(/^\/+/, '');
+      const relWithoutUploads = cleanRel.startsWith('uploads/') ? cleanRel.slice('uploads/'.length) : cleanRel;
+      const resolvedPath = path.resolve(uploadDir, path.basename(relWithoutUploads));
+      if (!resolvedPath.startsWith(uploadDir + path.sep) && resolvedPath !== uploadDir) continue;
+      if (!fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isFile()) continue;
+
+      const ext = path.extname(resolvedPath) || '.bin';
+      entries.push({
+        name: `${spec.label}${ext}`,
+        data: fs.readFileSync(resolvedPath),
+      });
+    }
+
+    if (entries.length === 0) {
+      res.status(404).json({ error: 'No uploaded documents found on server for this associate' });
+      return;
+    }
+
+    const zipBuffer = createZipBuffer(entries);
+    const safeName = (bga.name || 'Associate').replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+    const zipFilename = `${bga.id}_${safeName}_Documents.zip`;
+
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${zipFilename}"`);
+    res.setHeader('Content-Length', String(zipBuffer.length));
+    res.send(zipBuffer);
+  } catch (error: any) {
+    console.error('Error bundling associate documents:', error);
+    res.status(500).json({ error: 'Failed to bundle associate documents' });
   }
 });
 
